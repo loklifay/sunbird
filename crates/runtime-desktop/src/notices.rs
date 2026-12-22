@@ -355,9 +355,7 @@ unsafe fn close_press(
    });
 }
 
-/// Ends `header` with a cross that closes banner `id`.
-fn push_close(header: RawDiv, id: u64) -> Option<RawDiv> {
-   let muted = crate::mana_theme::sunbird_palette().text_muted;
+fn push_close(header: RawDiv, id: u64, muted: phoenix_themes::Color) -> Option<RawDiv> {
    let mut cross = match gpui::svg_any(
       "icons/XSmall.svg",
       gpui_px(16.0),
@@ -387,23 +385,25 @@ fn waiting_pill(waiting: usize) -> Option<RawDiv> {
       12.0,
    )?;
    gpui::style_div(&mut pill, |s| {
-      s.lengths(&[s.at.padding[0], s.at.padding[2]], gpui_px(2.0));
-      s.lengths(&[s.at.padding[1], s.at.padding[3]], gpui_px(8.0));
-      s.lengths(&s.at.corner_radii, gpui_px(10.0));
-      s.lengths(&s.at.border_widths, gpui_px(1.0));
-      s.hsla(s.at.border_color, crate::mana_theme::color_to_hsla(pal.border, None));
-      s.solid_background(surface());
+      s.pad_xy(8.0, 2.0);
+      style_toast(s, &pal);
    });
-   // An empty first child pushes the pill to the right.
-   let row = gpui::push_div(gpui::h_row(0.0, true)?, gpui::raw_div()?);
-   Some(gpui::push_div(row, pill))
+   right_aligned(pill)
 }
 
-/// Banners sit on the surface Discord's own toasts use.
-fn surface() -> [f32; 4] {
-   let color = crate::mana_theme::read_token("background-surface-highest")
-      .unwrap_or_else(|| crate::mana_theme::sunbird_palette().bg_surface);
-   crate::mana_theme::color_to_hsla(color, None)
+fn right_aligned(child: RawDiv) -> Option<RawDiv> {
+   let row = gpui::push_div(gpui::h_row(0.0, true)?, gpui::raw_div()?);
+   Some(gpui::push_div(row, child))
+}
+
+fn style_toast(s: &gpui::Style, pal: &crate::mana_theme::SunbirdPalette) {
+   s.lengths(&s.at.corner_radii, gpui_px(RADIUS));
+   s.lengths(&s.at.border_widths, gpui_px(1.0));
+   s.hsla(
+      s.at.border_color,
+      crate::mana_theme::color_to_hsla(pal.border, None),
+   );
+   s.solid_background(crate::mana_theme::color_to_hsla(pal.bg_toast, None));
 }
 
 fn text(text: &str, argb: u32, font_px: f32) -> Option<RawDiv> {
@@ -459,15 +459,12 @@ fn banner(slot: usize, id: u64, notice: &Notice, left: Option<f32>) -> Option<Ra
    } else {
       heading = gpui::push_div(heading, words);
    }
-   heading = push_close(heading, id)?;
+   heading = push_close(heading, id, pal.text_muted)?;
 
    let mut card = gpui::v_stack(10.0)?;
    gpui::style_div(&mut card, |s| {
       s.lengths(&s.at.padding, gpui_px(PADDING));
-      s.lengths(&s.at.corner_radii, gpui_px(RADIUS));
-      s.lengths(&s.at.border_widths, gpui_px(1.0));
-      s.hsla(s.at.border_color, crate::mana_theme::color_to_hsla(pal.border, None));
-      s.solid_background(surface());
+      style_toast(s, &pal);
    });
    card = gpui::push_div(card, heading);
    if notice.pressable || !notice.actions.is_empty() {
@@ -501,9 +498,7 @@ fn banner(slot: usize, id: u64, notice: &Notice, left: Option<f32>) -> Option<Ra
             buttons = gpui::push_raw_button(buttons, button);
          }
       }
-      // An empty first child pushes the buttons to the right.
-      let row = gpui::push_div(gpui::h_row(0.0, true)?, gpui::raw_div()?);
-      card = gpui::push_div(card, gpui::push_div(row, buttons));
+      card = gpui::push_div(card, right_aligned(buttons)?);
    }
    // What is left of a timed banner, shrinking toward its close.
    if let Some(left) = left {
@@ -511,8 +506,8 @@ fn banner(slot: usize, id: u64, notice: &Notice, left: Option<f32>) -> Option<Ra
       let mut track = gpui::raw_div()?;
       gpui::style_div(&mut track, |s| {
          s.set(s.at.position, POSITION_ABSOLUTE);
-         s.lengths(&s.at.inset[1..], gpui_px(0.0));
-         s.lengths(&[s.at.padding[1], s.at.padding[3]], gpui_px(RADIUS / 2.0 + 1.0));
+         s.lengths(&[s.at.inset[1], s.at.inset[3]], gpui_px(RADIUS));
+         s.length(s.at.inset[2], gpui_px(0.0));
       });
       let mut bar = gpui::raw_div()?;
       gpui::style_div(&mut bar, |s| {
@@ -570,7 +565,10 @@ pub unsafe fn build(window: *mut c_void, app: *mut c_void) -> Option<RawDiv> {
    if up.is_empty() {
       return None;
    }
-   let width = if up.iter().any(|(_, notice, _)| notice.actions.len() > 2) {
+   let width = if up
+      .iter()
+      .any(|(_, n, _)| n.actions.len() + usize::from(n.pressable) > 2)
+   {
       WIDE
    } else {
       WIDTH
